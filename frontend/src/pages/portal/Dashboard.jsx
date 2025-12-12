@@ -7,19 +7,16 @@ import {
   MessageCircle,
   Plus,
   ArrowRight,
-  Clock,
-  AlertCircle,
   CheckCircle,
   TrendingUp,
   TrendingDown,
   DollarSign,
   Calendar,
-  Bell,
   Shield,
   Server,
-  Headphones,
   Activity,
-  RefreshCw
+  RefreshCw,
+  X
 } from 'lucide-react';
 import { 
   AreaChart, 
@@ -41,44 +38,14 @@ export default function Dashboard() {
   const [stats, setStats] = useState({
     openTickets: 0,
     pendingInvoices: 0,
+    totalPendingAmount: 0,
     activeServices: 0
   });
   const [recentTickets, setRecentTickets] = useState([]);
+  const [recentActivity, setRecentActivity] = useState([]);
+  const [ticketsByMonth, setTicketsByMonth] = useState([]);
+  const [paymentStatus, setPaymentStatus] = useState([]);
   const [loading, setLoading] = useState(true);
-
-  const ticketsByMonth = [
-    { month: 'Jul', tickets: 4, resolved: 3 },
-    { month: 'Ago', tickets: 6, resolved: 5 },
-    { month: 'Sep', tickets: 8, resolved: 7 },
-    { month: 'Oct', tickets: 5, resolved: 5 },
-    { month: 'Nov', tickets: 9, resolved: 7 },
-    { month: 'Dic', tickets: 3, resolved: 2 },
-  ];
-
-  const paymentStatus = [
-    { name: 'Pagadas', value: 8, color: '#10b981' },
-    { name: 'Pendientes', value: 2, color: '#f59e0b' },
-    { name: 'Vencidas', value: 1, color: '#ef4444' },
-  ];
-
-  const recentActivity = [
-    { id: 1, type: 'ticket', action: 'Ticket #1234 resuelto', time: 'Hace 2 horas', icon: CheckCircle, color: 'text-green-400' },
-    { id: 2, type: 'payment', action: 'Pago recibido - $299.00', time: 'Hace 5 horas', icon: DollarSign, color: 'text-emerald-400' },
-    { id: 3, type: 'service', action: 'Servicio de backup activado', time: 'Hace 1 dia', icon: Server, color: 'text-cyan-400' },
-    { id: 4, type: 'ticket', action: 'Nuevo ticket creado #1235', time: 'Hace 1 dia', icon: Ticket, color: 'text-yellow-400' },
-    { id: 5, type: 'alert', action: 'Mantenimiento programado', time: 'Hace 2 dias', icon: Bell, color: 'text-purple-400' },
-  ];
-
-  const upcomingRenewals = [
-    { service: 'Plan de Soporte Basico', date: '15 Dic 2024', amount: '$199/mes', status: 'active' },
-    { service: 'Administracion de Servidores', date: '01 Ene 2025', amount: '$299/mes', status: 'upcoming' },
-    { service: 'Monitoreo 24/7', date: '10 Ene 2025', amount: '$199/mes', status: 'upcoming' },
-  ];
-
-  const alerts = [
-    { id: 1, type: 'warning', message: 'Tienes 1 factura por vencer en 3 dias', priority: 'high' },
-    { id: 2, type: 'info', message: 'Mantenimiento programado: 10 Dic, 2:00 AM', priority: 'medium' },
-  ];
 
   useEffect(() => {
     loadDashboardData();
@@ -86,16 +53,96 @@ export default function Dashboard() {
 
   const loadDashboardData = async () => {
     try {
-      const [ticketsData, meData] = await Promise.all([
-        api.getTickets({ limit: 5 }),
-        api.getMe()
-      ]);
-      setRecentTickets(ticketsData.tickets || []);
+      setLoading(true);
+      
+      // Cargar tickets
+      const ticketsData = await api.getTickets({ limit: 10 });
+      const tickets = ticketsData.tickets || [];
+      setRecentTickets(tickets.slice(0, 5));
+      
+      // Calcular tickets abiertos
+      const openTickets = tickets.filter(t => 
+        ['OPEN', 'IN_PROGRESS', 'WAITING_CLIENT'].includes(t.status)
+      ).length;
+
+      // Cargar facturas
+      let invoices = [];
+      let pendingInvoices = 0;
+      let totalPendingAmount = 0;
+      let paidCount = 0;
+      let overdueCount = 0;
+      
+      try {
+        const invoicesData = await api.getInvoices();
+        invoices = invoicesData.invoices || [];
+        pendingInvoices = invoices.filter(i => i.status === 'PENDING').length;
+        totalPendingAmount = invoices
+          .filter(i => i.status === 'PENDING')
+          .reduce((sum, i) => sum + i.amount, 0);
+        paidCount = invoices.filter(i => i.status === 'PAID').length;
+        overdueCount = invoices.filter(i => i.status === 'OVERDUE').length;
+      } catch (e) {
+        console.log('No invoices yet');
+      }
+
+      // Cargar servicios
+      let activeServices = 0;
+      try {
+        const servicesData = await api.getMyServices();
+        activeServices = (servicesData.services || []).filter(s => s.status === 'ACTIVE').length;
+      } catch (e) {
+        console.log('No services yet');
+      }
+
       setStats({
-        openTickets: meData.user._count?.tickets || 0,
-        pendingInvoices: meData.user._count?.invoices || 0,
-        activeServices: meData.user._count?.services || 0
+        openTickets,
+        pendingInvoices,
+        totalPendingAmount,
+        activeServices
       });
+
+      // Datos para gráfico de pagos
+      setPaymentStatus([
+        { name: 'Pagadas', value: paidCount || 0, color: '#10b981' },
+        { name: 'Pendientes', value: pendingInvoices || 0, color: '#f59e0b' },
+        { name: 'Vencidas', value: overdueCount || 0, color: '#ef4444' },
+      ]);
+
+      // Calcular tickets por mes (últimos 6 meses)
+      const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+      const now = new Date();
+      const monthsData = [];
+      
+      for (let i = 5; i >= 0; i--) {
+        const date = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const monthTickets = tickets.filter(t => {
+          const ticketDate = new Date(t.createdAt);
+          return ticketDate.getMonth() === date.getMonth() && 
+                 ticketDate.getFullYear() === date.getFullYear();
+        });
+        const resolvedTickets = monthTickets.filter(t => 
+          ['RESOLVED', 'CLOSED'].includes(t.status)
+        );
+        
+        monthsData.push({
+          month: monthNames[date.getMonth()],
+          tickets: monthTickets.length,
+          resolved: resolvedTickets.length
+        });
+      }
+      setTicketsByMonth(monthsData);
+
+      // Actividad reciente basada en tickets reales
+      const activity = tickets.slice(0, 5).map(t => ({
+        id: t.id,
+        type: 'ticket',
+        action: `Ticket: ${t.title}`,
+        time: formatTimeAgo(t.updatedAt),
+        icon: t.status === 'RESOLVED' || t.status === 'CLOSED' ? CheckCircle : Ticket,
+        color: t.status === 'RESOLVED' || t.status === 'CLOSED' ? 'text-green-400' : 'text-yellow-400'
+      }));
+      setRecentActivity(activity);
+
     } catch (error) {
       console.error('Error loading dashboard:', error);
     } finally {
@@ -103,13 +150,27 @@ export default function Dashboard() {
     }
   };
 
+  const formatTimeAgo = (dateString) => {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now - date;
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+
+    if (diffMins < 60) return `Hace ${diffMins} minutos`;
+    if (diffHours < 24) return `Hace ${diffHours} horas`;
+    if (diffDays < 7) return `Hace ${diffDays} días`;
+    return date.toLocaleDateString('es');
+  };
+
   const statCards = [
     {
       label: 'Tickets Abiertos',
       value: stats.openTickets,
       icon: Ticket,
-      trend: '+2 esta semana',
-      trendUp: false,
+      trend: stats.openTickets === 0 ? 'Sin tickets pendientes' : `${stats.openTickets} pendiente${stats.openTickets > 1 ? 's' : ''}`,
+      trendUp: stats.openTickets === 0,
       iconColor: 'text-yellow-400',
       link: '/portal/tickets'
     },
@@ -117,8 +178,8 @@ export default function Dashboard() {
       label: 'Facturas Pendientes',
       value: stats.pendingInvoices,
       icon: FileText,
-      trend: '$598 total',
-      trendUp: null,
+      trend: stats.totalPendingAmount > 0 ? `$${stats.totalPendingAmount.toFixed(2)} total` : 'Al día',
+      trendUp: stats.pendingInvoices === 0,
       iconColor: 'text-red-400',
       link: '/portal/invoices'
     },
@@ -126,8 +187,8 @@ export default function Dashboard() {
       label: 'Servicios Activos',
       value: stats.activeServices,
       icon: Briefcase,
-      trend: 'Todo operacional',
-      trendUp: true,
+      trend: stats.activeServices > 0 ? 'Todo operacional' : 'Sin servicios',
+      trendUp: stats.activeServices > 0,
       iconColor: 'text-green-400',
       link: '/portal/services'
     },
@@ -166,7 +227,7 @@ export default function Dashboard() {
 
   const getGreeting = () => {
     const hour = new Date().getHours();
-    if (hour < 12) return 'Buenos dias';
+    if (hour < 12) return 'Buenos días';
     if (hour < 18) return 'Buenas tardes';
     return 'Buenas noches';
   };
@@ -190,12 +251,13 @@ export default function Dashboard() {
           <h1 className="text-2xl lg:text-3xl font-bold text-white mb-1">
             {getGreeting()}, {user?.name?.split(' ')[0]} 
           </h1>
-          <p className="text-white/60">Aqui tienes el resumen de tu cuenta</p>
+          <p className="text-white/60">Aquí tienes el resumen de tu cuenta</p>
         </div>
         <div className="flex items-center gap-3">
           <button 
             onClick={loadDashboardData}
             className="p-2 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-white transition-all"
+            title="Actualizar datos"
           >
             <RefreshCw className="w-5 h-5" />
           </button>
@@ -208,26 +270,6 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
-
-      {/* Alerts */}
-      {alerts.length > 0 && (
-        <div className="space-y-2">
-          {alerts.map((alert) => (
-            <div 
-              key={alert.id}
-              className={`flex items-center gap-3 p-4 rounded-xl border backdrop-blur-md ${
-                alert.type === 'warning' 
-                  ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-300' 
-                  : 'bg-blue-500/10 border-blue-500/30 text-blue-300'
-              }`}
-            >
-              {alert.type === 'warning' ? <AlertCircle className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
-              <span className="text-sm flex-1">{alert.message}</span>
-              <button className="text-xs opacity-70 hover:opacity-100">Descartar</button>
-            </div>
-          ))}
-        </div>
-      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -270,7 +312,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-6">
             <div>
               <h3 className="font-semibold text-white">Tickets por Mes</h3>
-              <p className="text-sm text-white/50">Ultimos 6 meses</p>
+              <p className="text-sm text-white/50">Últimos 6 meses</p>
             </div>
             <div className="flex items-center gap-4 text-xs">
               <div className="flex items-center gap-2">
@@ -315,40 +357,49 @@ export default function Dashboard() {
         {/* Payment Status Pie Chart */}
         <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-6">
           <h3 className="font-semibold text-white mb-2">Estado de Pagos</h3>
-          <p className="text-sm text-white/50 mb-4">Distribucion de facturas</p>
-          <ResponsiveContainer width="100%" height={200}>
-            <PieChart>
-              <Pie
-                data={paymentStatus}
-                cx="50%"
-                cy="50%"
-                innerRadius={50}
-                outerRadius={80}
-                paddingAngle={5}
-                dataKey="value"
-              >
-                {paymentStatus.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
+          <p className="text-sm text-white/50 mb-4">Distribución de facturas</p>
+          {paymentStatus.some(p => p.value > 0) ? (
+            <>
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie
+                    data={paymentStatus.filter(p => p.value > 0)}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={80}
+                    paddingAngle={5}
+                    dataKey="value"
+                  >
+                    {paymentStatus.filter(p => p.value > 0).map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: 'rgba(0,0,0,0.8)', 
+                      border: '1px solid rgba(255,255,255,0.2)',
+                      borderRadius: '8px',
+                      color: '#fff'
+                    }} 
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="flex justify-center gap-4 mt-2">
+                {paymentStatus.map((item, index) => (
+                  <div key={index} className="flex items-center gap-2 text-xs">
+                    <div className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
+                    <span className="text-white/60">{item.name} ({item.value})</span>
+                  </div>
                 ))}
-              </Pie>
-              <Tooltip 
-                contentStyle={{ 
-                  backgroundColor: 'rgba(0,0,0,0.8)', 
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  borderRadius: '8px',
-                  color: '#fff'
-                }} 
-              />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="flex justify-center gap-4 mt-2">
-            {paymentStatus.map((item, index) => (
-              <div key={index} className="flex items-center gap-2 text-xs">
-                <div className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
-                <span className="text-white/60">{item.name}</span>
               </div>
-            ))}
-          </div>
+            </>
+          ) : (
+            <div className="flex flex-col items-center justify-center h-[200px] text-white/50">
+              <FileText className="w-12 h-12 mb-2 opacity-50" />
+              <p className="text-sm">Sin facturas todavía</p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -357,58 +408,80 @@ export default function Dashboard() {
         {/* Recent Activity */}
         <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-6">
           <h3 className="font-semibold text-white mb-4">Actividad Reciente</h3>
-          <div className="space-y-4">
-            {recentActivity.map((activity) => {
-              const Icon = activity.icon;
-              return (
-                <div key={activity.id} className="flex items-start gap-3">
-                  <div className={`w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0 ${activity.color}`}>
-                    <Icon className="w-4 h-4" />
+          {recentActivity.length > 0 ? (
+            <div className="space-y-4">
+              {recentActivity.map((activity) => {
+                const Icon = activity.icon;
+                return (
+                  <div key={activity.id} className="flex items-start gap-3">
+                    <div className={`w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0 ${activity.color}`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-white truncate">{activity.action}</p>
+                      <p className="text-xs text-white/50">{activity.time}</p>
+                    </div>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-white truncate">{activity.action}</p>
-                    <p className="text-xs text-white/50">{activity.time}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <button className="w-full mt-4 py-2 text-sm text-cyan-400 hover:text-cyan-300 transition-colors">
-            Ver toda la actividad
-          </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-8 text-white/50">
+              <Activity className="w-12 h-12 mb-2 opacity-50" />
+              <p className="text-sm">Sin actividad reciente</p>
+            </div>
+          )}
+          {recentActivity.length > 0 && (
+            <Link 
+              to="/portal/tickets" 
+              className="block w-full mt-4 py-2 text-sm text-cyan-400 hover:text-cyan-300 transition-colors text-center"
+            >
+              Ver todos los tickets
+            </Link>
+          )}
         </div>
 
-        {/* Upcoming Renewals */}
+        {/* Services Summary */}
         <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-white">Proximas Renovaciones</h3>
+            <h3 className="font-semibold text-white">Mis Servicios</h3>
             <Calendar className="w-5 h-5 text-white/50" />
           </div>
-          <div className="space-y-3">
-            {upcomingRenewals.map((renewal, index) => (
-              <div 
-                key={index} 
-                className={`p-3 rounded-xl border ${
-                  renewal.status === 'active' 
-                    ? 'bg-green-500/10 border-green-500/30' 
-                    : 'bg-white/5 border-white/10'
-                }`}
-              >
+          {stats.activeServices > 0 ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl border bg-green-500/10 border-green-500/30">
                 <div className="flex items-start justify-between">
                   <div>
-                    <p className="text-sm font-medium text-white">{renewal.service}</p>
-                    <p className="text-xs text-white/50 mt-1">{renewal.date}</p>
+                    <p className="text-sm font-medium text-white">{stats.activeServices} servicio{stats.activeServices > 1 ? 's' : ''} activo{stats.activeServices > 1 ? 's' : ''}</p>
+                    <p className="text-xs text-white/50 mt-1">Todo operacional</p>
                   </div>
-                  <span className="text-sm font-semibold text-cyan-400">{renewal.amount}</span>
+                  <span className="text-sm font-semibold text-green-400">✓</span>
                 </div>
               </div>
-            ))}
-          </div>
+              <Link 
+                to="/portal/services"
+                className="block w-full py-2 text-sm text-cyan-400 hover:text-cyan-300 transition-colors text-center"
+              >
+                Ver detalles
+              </Link>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-8 text-white/50">
+              <Server className="w-12 h-12 mb-2 opacity-50" />
+              <p className="text-sm mb-4">Sin servicios activos</p>
+              <Link 
+                to="/portal/services"
+                className="text-sm text-cyan-400 hover:text-cyan-300"
+              >
+                Explorar servicios
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Quick Actions */}
         <div className="bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-6">
-          <h3 className="font-semibold text-white mb-4">Acciones Rapidas</h3>
+          <h3 className="font-semibold text-white mb-4">Acciones Rápidas</h3>
           <div className="grid grid-cols-2 gap-3">
             <Link 
               to="/portal/tickets/new"
@@ -455,7 +528,7 @@ export default function Dashboard() {
         <div className="flex items-center justify-between p-6 border-b border-white/10">
           <div>
             <h3 className="font-semibold text-white">Tickets Recientes</h3>
-            <p className="text-sm text-white/50">Ultimas solicitudes de soporte</p>
+            <p className="text-sm text-white/50">Últimas solicitudes de soporte</p>
           </div>
           <Link to="/portal/tickets" className="text-sm text-cyan-400 hover:text-cyan-300 flex items-center gap-1">
             Ver todos
@@ -468,7 +541,7 @@ export default function Dashboard() {
             <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-4">
               <Ticket className="w-8 h-8 text-white/40" />
             </div>
-            <p className="text-white/60 mb-4">No tienes tickets todavia</p>
+            <p className="text-white/60 mb-4">No tienes tickets todavía</p>
             <Link 
               to="/portal/tickets/new" 
               className="inline-flex items-center gap-2 px-4 py-2 bg-white text-[#1a237e] rounded-lg font-semibold hover:bg-white/90 transition-all"
@@ -483,7 +556,7 @@ export default function Dashboard() {
               <thead>
                 <tr className="text-left text-xs text-white/50 border-b border-white/10">
                   <th className="px-6 py-3 font-medium">Ticket</th>
-                  <th className="px-6 py-3 font-medium">Categoria</th>
+                  <th className="px-6 py-3 font-medium">Categoría</th>
                   <th className="px-6 py-3 font-medium">Estado</th>
                   <th className="px-6 py-3 font-medium">Fecha</th>
                   <th className="px-6 py-3 font-medium"></th>

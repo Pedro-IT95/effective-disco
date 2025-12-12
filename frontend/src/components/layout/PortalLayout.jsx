@@ -10,7 +10,8 @@ import {
   Briefcase,
   Menu,
   X,
-  Bell
+  Bell,
+  Book
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '../../stores/authStore';
@@ -26,6 +27,7 @@ export default function PortalLayout() {
     { path: '/portal/tickets', icon: Ticket, label: 'Tickets' },
     { path: '/portal/invoices', icon: FileText, label: 'Facturas' },
     { path: '/portal/services', icon: Briefcase, label: 'Mis Servicios' },
+    { path: '/portal/kb', icon: Book, label: 'Base de Conocimiento' },
     { path: '/portal/support', icon: MessageCircle, label: 'Soporte AI' },
     { path: '/portal/settings', icon: Settings, label: 'Configuración' },
   ];

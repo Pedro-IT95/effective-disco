@@ -39,6 +39,7 @@ model Ticket {
   userId      String
   user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages    TicketMessage[]
+  sla         TicketSLA?
 }
 
 model TicketMessage {
@@ -50,6 +51,29 @@ model TicketMessage {
   
   ticketId  String
   ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+model TicketSLA {
+  id                  String   @id @default(cuid())
+  ticketId            String   @unique
+  ticket              Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  responseDeadline    DateTime
+  resolutionDeadline  DateTime
+  firstResponseAt     DateTime?
+  resolvedAt          DateTime?
+  slaBreached         Boolean  @default(false)
+  createdAt           DateTime @default(now())
+}
+
+model KnowledgeBase {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  category    String
+  isPublic    Boolean  @default(false)
+  views       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model Invoice {
@@ -108,7 +132,7 @@ model ClientService {
 
 model ChatMessage {
   id        String   @id @default(cuid())
-  role      String   // 'user' or 'assistant'
+  role      String
   content   String
   createdAt DateTime @default(now())
   
